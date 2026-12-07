@@ -21,6 +21,10 @@ return {
         -- (Linux has no such handler yet, so the default browser is fine there.)
         BROWSER = vim.fn.has("mac") == 1 and ("open -b " .. browser_bundle) or "xdg-open",
       },
+      -- "search" (the default) queries every user on GitHub and wants an exact
+      -- handle; "assignable" lists the people who can actually be assigned on this
+      -- repository, the same set @-completion offers, and filters them locally.
+      users = "assignable",
       default_to_projects_v2 = true,
       -- Two-column PR and issue buffers: a main column with a metadata sidebar
       -- beside it (jcarlos7121/octo.nvim#26 and #27). Upstream default is
