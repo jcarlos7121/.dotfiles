@@ -1,10 +1,10 @@
 # Taps
 tap "anomalyco/tap"
+tap "asmvik/formulae"
 tap "aviator-co/tap"
 tap "hashicorp/tap"
 tap "heroku/brew"
 tap "jesseduffield/lazydocker"
-tap "koekeishiya/formulae"
 tap "localstack/tap"
 
 # Shell & terminal
@@ -58,20 +58,23 @@ brew "mysql"
 brew "redis"
 
 # Window management
-brew "koekeishiya/formulae/skhd"
-brew "koekeishiya/formulae/yabai"
+brew "asmvik/formulae/skhd"
+brew "asmvik/formulae/yabai", args: ["HEAD"]
 cask "hammerspoon"
+cask "homerow"
 cask "mouseless"
 cask "shortcat"
 
 # AI / modern dev
-brew "anomalyco/tap/opencode"
+brew "anomalyco/tap/opencode-v2"
 brew "gemini-cli"
 brew "ollama"
+cask "claude"
 cask "copilot-cli"
 cask "kiro-cli"
 
 # Cloud & infra
+brew "flyctl"
 brew "hashicorp/tap/vault"
 brew "heroku/brew/heroku"
 brew "localstack/tap/localstack-cli"
@@ -80,20 +83,31 @@ cask "chromedriver"
 
 # Docker / containers
 brew "jesseduffield/lazydocker/lazydocker"
+brew "podman"
 cask "docker-desktop"
 
 # macOS utilities
 brew "blueutil"
+cask "1password"
 cask "1password-cli"
 cask "alfred"
 cask "bartender"
 cask "contexts"
+cask "itsycal"
 
 # Productivity apps
+cask "arc"
+cask "discord"
 cask "expressvpn"
+cask "google-chrome"
+cask "granola"
 cask "obsidian"
+cask "slack"
 cask "superhuman"
 cask "zen"
+
+# Finance
+cask "ledger-wallet"
 
 # Fun / toys
 brew "cmatrix"

@@ -32,12 +32,12 @@ map("mv", ":lua require('utils.dapui').toggle_maximize()<CR>", "silent")
 
 -- Octo mappings
 map("<Leader>op", ":Octo pr ")
-map("<Leader>ol", ":Octo pr search draft:false is:open review:required -author:jcarlos7121<CR>", "silent")
+map("<Leader>ol", ":Octo pr search state:open user-review-requested:@me<CR>", "silent")
 map("<Leader>om", ":Octo pr search is:open author:jcarlos7121<CR>", "silent")
 map("<Leader>on", ":Octo pr create draft<CR>", "silent")
 map("<Leader>ov", ":Octo pr checks<CR>", "silent")
 map("<Leader>or", ":Octo run list<CR>", "silent")
-map("<Leader>oi", ":Octo issue search state:open assignee:jcarlos7121<CR>", "silent")
+map("<Leader>oi", ":Octo kanban search assignee:jcarlos7121<CR>", "silent")
 map("<Leader>os", ":Octo review submit<CR>", "silent")
 
 -- Telescope

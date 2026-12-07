@@ -185,8 +185,9 @@ require("lazy").setup({
       agents = {
         claude = { args = { '--dangerously-skip-permissions', '--continue' } },
         codex = { args = { 'resume', '--yolo' } },
-        opencode = { args = { '--continue', '--yolo' } },
         grok = { args = { '--continue', '--yolo' } },
+        ['opencode'] = { kind = 'opencode', args = { '--standalone' }, pane_env = { 'Q_TERM=1', 'FILIAL_BEDROCK=pentest' } }, -- no PHI;
+        ['opus-phi'] = { kind = 'claude', args = { '--dangerously-skip-permissions', '--model', 'us.anthropic.claude-opus-5-5' }, pane_env = { 'Q_TERM=1', 'FILIAL_BEDROCK=phi' } }, -- PHI: no skip-permissions
       },
     },
   },

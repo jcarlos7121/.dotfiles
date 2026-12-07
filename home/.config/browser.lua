@@ -1,0 +1,13 @@
+-- The browser GitHub links open in.
+--
+-- Read by two separate processes that cannot share a variable: Neovim, for octo's
+-- "view in browser", and Hammerspoon, for every link that is not a PR or issue.
+-- An environment variable would not do — Hammerspoon is a GUI app and inherits
+-- nothing from the shell — but both are Lua, so both read this file.
+--
+-- The value is a bundle identifier: `osascript -e 'id of app "Arc"'` prints one.
+-- Naming the browser explicitly is what bypasses Hammerspoon as the system http
+-- handler, so a link opened on purpose reaches the web instead of coming back.
+--
+-- Change it here, then reload Hammerspoon and restart Neovim.
+return "company.thebrowser.Browser" -- Arc
