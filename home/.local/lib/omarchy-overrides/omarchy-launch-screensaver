@@ -1,0 +1,10 @@
+#!/bin/bash
+# Omarchy's screensaver, pinned to the falling-letters "matrix" effect instead
+# of a random one. Omarchy's idle timer runs omarchy-launch-screensaver by name;
+# ~/.bashrc puts this directory ahead of Omarchy's bin so this runs first.
+# Passing --effect / --include-effects / -R yourself still overrides it.
+case " $* " in
+  *" --effect "* | *" --include-effects "* | *" -R "* | *" --random-effect "*) ;;
+  *) set -- "$@" --effect matrix ;;
+esac
+exec /usr/share/omarchy/bin/omarchy-launch-screensaver "$@"

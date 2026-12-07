@@ -96,6 +96,11 @@ local themes = {
         }
 }
 
+-- On Omarchy, "Omarchy" follows the system theme (colors/omarchy.lua).
+if vim.uv.fs_stat(vim.fn.expand("~/.local/state/omarchy/current/theme/neovim.lua")) then
+  table.insert(themes, 1, { name = "Omarchy", colorscheme = "omarchy" })
+end
+
 -- Names of themes to exclude from the weekly Mon-Fri rotation.
 local rotation_blocklist = {
   ["Default"] = true,

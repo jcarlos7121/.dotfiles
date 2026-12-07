@@ -55,6 +55,25 @@ local function apply()
   pcall(vim.cmd.colorscheme, colorscheme)
 end
 
+-- At startup the most recent choice wins: a Themery pick saved after the last
+-- `omarchy theme set` is kept (Themery restores it itself); otherwise follow
+-- Omarchy. Without this, every launch reverted Themery picks to Omarchy's.
+local function themery_is_newer()
+  local themery = vim.uv.fs_stat(vim.fn.stdpath("data") .. "/themery/state.json")
+  local omarchy = vim.uv.fs_stat(theme_dir .. "/theme.generation") or vim.uv.fs_lstat(theme_dir .. "/theme")
+  if not themery or not omarchy then
+    return false
+  end
+  local t, o = themery.mtime, omarchy.mtime
+  return t.sec > o.sec or (t.sec == o.sec and t.nsec > o.nsec)
+end
+
+local function apply_on_startup()
+  if not themery_is_newer() then
+    apply()
+  end
+end
+
 local specs = read_theme()
 
 specs[#specs + 1] = {
@@ -63,7 +82,7 @@ specs[#specs + 1] = {
   lazy = false,
   priority = 900, -- after the colorscheme plugins, so this choice wins at startup
   config = function()
-    vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = apply })
+    vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = apply_on_startup })
 
     -- `omarchy theme set` re-points ~/.local/state/omarchy/current/theme
     local watcher = vim.uv.new_fs_event()

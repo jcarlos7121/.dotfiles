@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Fetch Google (or any iCal) calendars into one JSON file for the bar calendar.
+
+    calendar-sync            fetch every calendar and write the events file
+    calendar-sync --print    the same, then print the events file
+
+Calendars are listed in ~/.config/calendar-sync/calendars.json, kept out of the
+dotfiles because each URL is a private read-only key to that calendar:
+
+    [
+      {"name": "Work", "color": "#4285f4", "url": "https://calendar.google.com/calendar/ical/.../basic.ics"},
+      {"name": "Personal", "color": "#e67c73", "url": "https://..."}
+    ]
+
+In Google Calendar: Settings > (the calendar) > Integrate calendar >
+"Secret address in iCal format".
+
+Output: ~/.cache/calendar-sync/events.json, read by the juanhinojo.calendar bar
+plugin. Each calendar's last good download is cached, so a failed fetch keeps
+showing its events. Needs python-icalendar and python-recurring-ical-events.
+"""
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+
+CONFIG = os.path.expanduser(
+    os.path.join(os.environ.get("XDG_CONFIG_HOME", "~/.config"), "calendar-sync", "calendars.json"))
+CACHE = os.path.expanduser(
+    os.path.join(os.environ.get("XDG_CACHE_HOME", "~/.cache"), "calendar-sync"))
+OUTPUT = os.path.join(CACHE, "events.json")
+
+PAST_DAYS = 45
+FUTURE_DAYS = 180
+MAX_BYTES = 25 * 1024 * 1024
+MAX_EVENTS = 8000
+TIMEOUT = 20
+DEFAULT_COLORS = ["#4285f4", "#e67c73", "#33b679", "#f6bf26", "#8e24aa", "#f4511e", "#039be5", "#7986cb"]
+
+MEETING_URL = re.compile(
+    r"https://(?:meet\.google\.com|(?:[\w-]+\.)?zoom\.us|teams\.microsoft\.com|teams\.live\.com"
+    r"|[\w-]+\.webex\.com|app\.slack\.com/huddle|whereby\.com|around\.co)/[^\s<>\"'\\]+",
+    re.IGNORECASE)
+SAFE_URL = re.compile(r"^https://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]+$")
+COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def log(message):
+    print("calendar-sync: " + message, file=sys.stderr)
+
+
+def clean(value, limit):
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text[:limit]
+
+
+def load_config():
+    try:
+        with open(CONFIG) as file:
+            entries = json.load(file)
+    except FileNotFoundError:
+        log("no " + CONFIG + "; nothing to fetch")
+        return []
+    calendars = []
+    for index, entry in enumerate(entries if isinstance(entries, list) else []):
+        url = str(entry.get("url", "")).strip()
+        if url.startswith("webcal://"):
+            url = "https://" + url[len("webcal://"):]
+        if not url.startswith("https://"):
+            log("skipping calendar %d: url must be https" % (index + 1))
+            continue
+        color = str(entry.get("color", ""))
+        calendars.append({
+            "name": clean(entry.get("name") or "Calendar %d" % (index + 1), 60),
+            "color": color if COLOR.match(color) else DEFAULT_COLORS[index % len(DEFAULT_COLORS)],
+            "url": url,
+        })
+    return calendars
+
+
+def fetch(calendar):
+    """The calendar's iCal text: fresh when possible, else the last good copy."""
+    cached = os.path.join(CACHE, hashlib.sha256(calendar["url"].encode()).hexdigest()[:20] + ".ics")
+    try:
+        request = urllib.request.Request(calendar["url"], headers={"User-Agent": "calendar-sync"})
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            data = response.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("calendar larger than %d MB" % (MAX_BYTES // 1024 // 1024))
+        if b"BEGIN:VCALENDAR" not in data[:4096]:
+            raise ValueError("not an iCal file")
+        write_atomic(cached, data)
+        return data, True
+    except Exception as error:  # network, HTTP, size: fall back to the cache
+        log("%s: %s" % (calendar["name"], error))
+        try:
+            with open(cached, "rb") as file:
+                return file.read(), False
+        except FileNotFoundError:
+            return None, False
+
+
+def write_atomic(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(handle, "wb") as file:
+        file.write(data)
+    os.replace(temp, path)
+
+
+def meeting_url(event):
+    candidates = [str(event.get("X-GOOGLE-CONFERENCE", "")), str(event.get("LOCATION", "")),
+                  str(event.get("URL", "")), str(event.get("DESCRIPTION", ""))]
+    for text in candidates:
+        match = MEETING_URL.search(text)
+        if match:
+            url = match.group(0).rstrip(".,;)")
+            if SAFE_URL.match(url) and len(url) <= 500:
+                return url
+    return ""
+
+
+def epoch_ms(value):
+    if value.tzinfo is None:
+        value = value.astimezone()  # floating time: the machine's zone
+    return int(value.timestamp() * 1000)
+
+
+def expand(data, index, start, end):
+    import icalendar
+    import recurring_ical_events
+
+    calendar = icalendar.Calendar.from_ical(data)
+    events = []
+    for event in recurring_ical_events.of(calendar).between(start, end):
+        if str(event.get("STATUS", "")).upper() == "CANCELLED":
+            continue
+        begin = event.get("DTSTART")
+        if begin is None:
+            continue
+        begin = begin.dt
+        finish = event.get("DTEND")
+        finish = finish.dt if finish is not None else None
+        if finish is None and event.get("DURATION") is not None:
+            finish = begin + event.get("DURATION").dt
+        item = {
+            "calendar": index,
+            "title": clean(event.get("SUMMARY") or "(No title)", 200),
+            "location": clean(event.get("LOCATION"), 200),
+            "url": meeting_url(event),
+        }
+        if isinstance(begin, dt.datetime):
+            finish = finish if isinstance(finish, dt.datetime) else begin
+            item.update(allDay=False, start=epoch_ms(begin), end=max(epoch_ms(finish), epoch_ms(begin)))
+            item["startDate"] = dt.datetime.fromtimestamp(item["start"] / 1000).date().isoformat()
+        else:
+            last = finish if isinstance(finish, dt.date) and finish > begin else begin + dt.timedelta(days=1)
+            item.update(allDay=True, startDate=begin.isoformat(), endDate=last.isoformat())
+        events.append(item)
+    return events
+
+
+def main():
+    now = dt.datetime.now().astimezone()
+    start = (now - dt.timedelta(days=PAST_DAYS)).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = now + dt.timedelta(days=FUTURE_DAYS)
+
+    calendars, events = [], []
+    for index, calendar in enumerate(load_config()):
+        data, fresh = fetch(calendar)
+        status = {"name": calendar["name"], "color": calendar["color"], "fresh": fresh, "ok": data is not None}
+        if data is not None:
+            try:
+                events.extend(expand(data, index, start, end))
+            except Exception as error:
+                log("%s: could not read it: %s" % (calendar["name"], error))
+                status["ok"] = False
+        calendars.append(status)
+
+    events.sort(key=lambda e: (e.get("startDate", ""), not e["allDay"], e.get("start", 0), e["title"]))
+    output = {
+        "generated": int(now.timestamp() * 1000),
+        "calendars": calendars,
+        "events": events[:MAX_EVENTS],
+    }
+    write_atomic(OUTPUT, json.dumps(output, ensure_ascii=False, separators=(",", ":")).encode())
+    log("%d events from %d calendars" % (len(output["events"]), len(calendars)))
+    if "--print" in sys.argv[1:]:
+        print(json.dumps(output, indent=2, ensure_ascii=False))
+    return 0 if all(c["ok"] for c in calendars) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

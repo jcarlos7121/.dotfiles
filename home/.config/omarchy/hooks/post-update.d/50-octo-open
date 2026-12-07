@@ -1,0 +1,4 @@
+#!/bin/bash
+# An Omarchy update can rewrite omarchy-browser.desktop; point clicked links
+# back at octo-open (GitHub PR/issue links -> Neovim, the rest -> browser).
+exec "$HOME/.local/bin/octo-open" --install

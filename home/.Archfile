@@ -75,6 +75,8 @@ uv     localstack
 
 # Utilities
 pacman 1password-cli
+pacman python-icalendar          # calendar-sync (bar calendar events)
+pacman python-recurring-ical-events
 aur    wl-kbptr                # Shortcat: click by keyboard. The AUR build wants OpenCV 4;
                                # with Arch's OpenCV 5 add to PKGBUILD prepare():
                                #   meson.build: dependency('opencv4') -> 'opencv5'

@@ -9,6 +9,16 @@ local function trim(str)
   return (str:match "^%s*(.-)%s*$")
 end
 
+--- BSD stat (macOS) and GNU stat (Linux) spell "mtime and name" differently.
+--- /proc only exists on Linux, so this costs no subprocess.
+local proc_version = io.open "/proc/version"
+local linux = proc_version ~= nil
+if proc_version then
+  proc_version:close()
+end
+M.stat_mtime = linux and "stat -c %Y" or "stat -f %m"
+M.stat_mtime_name = linux and "stat -c '%Y %n'" or "stat -f '%m %N'"
+
 local function shell_quote(arg)
   return "'" .. (tostring(arg):gsub("'", "'\\''")) .. "'"
 end
@@ -51,7 +61,7 @@ end
 
 --- @return number? unix mtime
 function M.mtime(path)
-  local pipe = io.popen(with_path("stat -f %m " .. shell_quote(path) .. " 2>/dev/null"))
+  local pipe = io.popen(with_path(M.stat_mtime .. " " .. shell_quote(path) .. " 2>/dev/null"))
   if not pipe then
     return nil
   end
@@ -92,7 +102,7 @@ function M.mtimes(paths)
   for i, path in ipairs(paths) do
     quoted[i] = shell_quote(path)
   end
-  local pipe = io.popen(with_path("stat -f '%m %N' " .. table.concat(quoted, " ") .. " 2>/dev/null"))
+  local pipe = io.popen(with_path(M.stat_mtime_name .. " " .. table.concat(quoted, " ") .. " 2>/dev/null"))
   if not pipe then
     return times
   end

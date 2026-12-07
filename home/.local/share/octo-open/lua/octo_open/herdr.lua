@@ -10,12 +10,9 @@ M.bin = "herdr"
 --- Every command therefore names the session. nil means: find it on disk.
 M.session_name = nil
 
---- Hammerspoon supplies the JSON decoder; under plain `lua` tests stub this out.
-M.json = (type(hs) == "table" and hs.json) or {
-  decode = function()
-    return nil
-  end,
-}
+--- Hammerspoon supplies the JSON decoder on the Mac; elsewhere (Linux, plain
+--- `lua`) the small pure-Lua one stands in. Tests replace this field directly.
+M.json = (type(hs) == "table" and hs.json) or require "octo_open.json"
 
 local function decode(out)
   if not out then
