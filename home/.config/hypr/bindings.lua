@@ -323,9 +323,7 @@ hl.unbind("SUPER + SHIFT + C")
 
 -- GitHub PR/issue links open in Neovim (octo.nvim) instead of the browser:
 -- ~/.local/bin/octo-open, sharing ~/.local/share/octo-open with the Mac.
--- Clicked links reach it through omarchy-browser.desktop (octo-open --install);
--- ctrl + shift - o routes the URL on the clipboard, as on the Mac.
-o.bind("CTRL + SHIFT + O", "Open copied GitHub link in Neovim", os.getenv("HOME") .. "/.local/bin/octo-open --clipboard")
+-- Clicked links reach it through omarchy-browser.desktop (octo-open --install).
 o.window("org.dotfiles.octo-open", { float = true, center = true, size = { 900, 360 } })
 
 -- Join the next meeting's Meet/Zoom/Teams link from the bar calendar's events
