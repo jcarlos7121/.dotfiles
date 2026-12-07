@@ -320,3 +320,17 @@ o.rebind("SUPER + SHIFT + SPACE", "1Password Quick Access", "1password --quick-a
 -- SUPER + SHIFT + C left free (Omarchy binds it to the HEY Calendar web app):
 -- it collides with the Mac habit of Cmd+Shift+C to copy a password.
 hl.unbind("SUPER + SHIFT + C")
+
+-- GitHub PR/issue links open in Neovim (octo.nvim) instead of the browser:
+-- ~/.local/bin/octo-open, sharing ~/.hammerspoon/octo_open with the Mac.
+-- Clicked links reach it through omarchy-browser.desktop (octo-open --install);
+-- ctrl + shift - o routes the URL on the clipboard, as on the Mac.
+o.bind("CTRL + SHIFT + O", "Open copied GitHub link in Neovim", os.getenv("HOME") .. "/.local/bin/octo-open --clipboard")
+o.window("org.dotfiles.octo-open", { float = true, center = true, size = { 900, 360 } })
+
+-- Join the next meeting's Meet/Zoom/Teams link from the bar calendar's events
+-- (replaces Omarchy's "Toggle window split").
+o.rebind("SUPER + J", "Join next meeting", os.getenv("HOME") .. "/.local/bin/calendar-join")
+
+-- Bar calendar with the day's events (latam layout: the ñ key is "ntilde").
+o.bind("SUPER + ntilde", "Calendar", "omarchy-shell juanhinojo.calendar toggle")

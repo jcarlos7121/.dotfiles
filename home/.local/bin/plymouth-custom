@@ -1,0 +1,17 @@
+#!/bin/bash
+# Apply the Vanta Black dot-hands image to the disk unlock (Plymouth) screen.
+# Re-run after an Omarchy update or `omarchy-refresh-plymouth` resets it.
+# Uses Omarchy's own publisher, which installs the logo, recolors the theme,
+# and rebuilds the initramfs (needs sudo).
+set -euo pipefail
+
+logo="$HOME/.dotfiles/home/.config/omarchy/plymouth/vantablack-dot-hands.png"
+bg="${1:-#000000}"
+text="${2:-#ffffff}"
+
+if cmp -s "$logo" /usr/share/plymouth/themes/omarchy/logo.png; then
+  echo "Custom Plymouth logo already applied."
+  exit 0
+fi
+
+exec omarchy-plymouth-set "$bg" "$text" "$logo"

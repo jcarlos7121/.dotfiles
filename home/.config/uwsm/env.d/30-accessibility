@@ -1,0 +1,8 @@
+# Expose apps' UI to the accessibility bus (AT-SPI) so hints (Super+D) can
+# label real buttons and links instead of guessing from the screen image.
+# Chromium and Electron apps read ACCESSIBILITY_ENABLED; Qt apps read the QT
+# variable. GTK apps and Zen follow gsettings toolkit-accessibility (set
+# separately). Takes effect at the next login; to undo, move this file out of
+# ~/.config/uwsm/env.d and log in again.
+export ACCESSIBILITY_ENABLED=1
+export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1

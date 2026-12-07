@@ -1,0 +1,88 @@
+#!/bin/bash
+# Make a Bluetooth device paired on macOS also paired on Linux (dual boot),
+# by writing macOS's link key into BlueZ. Pair on macOS, run this on Linux,
+# and both OSes reconnect without re-pairing. Re-pairing on either side
+# generates a new key: re-pair on macOS and run this again.
+#
+#   bt-linkkey <device-mac> <link-key-hex> [--reverse] [--name "AirPods Max"]
+#
+# --reverse  flip the byte order. macOS's bluetoothd plist shows keys
+#            byte-reversed relative to BlueZ; use it if the key came straight
+#            from there and the device won't connect with the plain key.
+#
+# Both OSes must share the same Bluetooth adapter address (true on Asahi:
+# same chip). Linux only; the key is never written anywhere but BlueZ.
+set -euo pipefail
+
+[[ $(uname -s) == Linux ]] || { echo "bt-linkkey: Linux only" >&2; exit 1; }
+
+usage() { sed -n '7p' "$0" | sed 's/^# *//' >&2; exit 2; }
+
+device="" key="" reverse=false name=""
+while (( $# )); do
+  case $1 in
+    --reverse) reverse=true ;;
+    --name) name=${2:?}; shift ;;
+    -h | --help) usage ;;
+    *) if [[ -z $device ]]; then device=$1; elif [[ -z $key ]]; then key=$1; else usage; fi ;;
+  esac
+  shift
+done
+
+device=${device^^}
+key=${key//[ <>:-]/}
+key=${key^^}
+[[ $device =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]] || { echo "Invalid device MAC: $device" >&2; exit 2; }
+[[ $key =~ ^[0-9A-F]{32}$ ]] || { echo "Invalid link key: expected 32 hex digits" >&2; exit 2; }
+if $reverse; then
+  key=$(fold -w2 <<<"$key" | tac | tr -d '\n')
+fi
+
+adapter=$(bluetoothctl list | awk '/\[default\]/ {print $2; exit}')
+adapter=${adapter:-$(bluetoothctl list | awk '{print $2; exit}')}
+[[ -n $adapter ]] || { echo "No Bluetooth adapter found" >&2; exit 1; }
+
+echo "Adapter $adapter, device $device, key ${key:0:4}…${key: -4}$($reverse && echo ' (reversed)')"
+
+sudo bash -s -- "$adapter" "$device" "$key" "$name" <<'ROOT'
+set -euo pipefail
+adapter=$1 device=$2 key=$3 name=$4
+dir=/var/lib/bluetooth/$adapter/$device
+info=$dir/info
+
+systemctl stop bluetooth
+trap 'systemctl start bluetooth' EXIT
+
+install -d -m 700 "$dir"
+if [[ -f $info ]]; then
+  cp -p "$info" "$info.bak.$(date +%s)"
+else
+  cat >"$info" <<EOF
+[General]
+Name=${name:-$device}
+Class=0x240418
+SupportedTechnologies=BR/EDR;
+Trusted=true
+Blocked=false
+EOF
+  chmod 600 "$info"
+fi
+
+# Replace (or add) the [LinkKey] section, keeping its Type if one exists.
+type=$(awk -F= '/^\[LinkKey\]/{s=1;next} /^\[/{s=0} s&&$1=="Type"{print $2}' "$info")
+awk '/^\[LinkKey\]/{skip=1;next} /^\[/{skip=0} !skip' "$info" >"$info.new"
+printf '\n[LinkKey]\nKey=%s\nType=%s\nPINLength=0\n' "$key" "${type:-4}" >>"$info.new"
+sed -i '/^$/N;/^\n$/D' "$info.new"
+grep -q '^Trusted=' "$info.new" && sed -i 's/^Trusted=.*/Trusted=true/' "$info.new"
+install -m 600 "$info.new" "$info" && rm -f "$info.new"
+echo "Wrote $info"
+ROOT
+
+sleep 2
+bluetoothctl trust "$device" >/dev/null 2>&1 || true
+echo "Connecting… (put the AirPods on / out of the case)"
+if timeout 20 bluetoothctl connect "$device"; then
+  echo "Connected."
+else
+  echo "Not connected yet. Try again in a moment; if it keeps failing, re-run with --reverse." >&2
+fi
