@@ -92,10 +92,18 @@ return {
             rename = true,
             symbols = true
           },
-          cmd = { "asdf", "exec", "solargraph", "stdio" },
+          cmd = { "mise", "exec", "--", "solargraph", "stdio" },
         },
         ruby_lsp = {
-          cmd = { "asdf", "exec", "ruby-lsp" },
+          -- The project's Ruby, via mise (.ruby-version / mise.toml in the repo).
+          -- mise exec can leave /usr/bin ahead of that Ruby on PATH, and the
+          -- Rails addon's `bundle` (#!/usr/bin/env ruby) then runs under the
+          -- system Ruby, so put the project's Ruby first explicitly (inside
+          -- mise exec, which rebuilds PATH, and keeps the project's mise env).
+          cmd = {
+            "mise", "exec", "--", "sh", "-c",
+            'd=$(mise where ruby 2>/dev/null) && PATH="$d/bin:$PATH"; exec ruby-lsp',
+          },
           init_options = {
             addonSettings = {
               ["Ruby LSP Rails"] = {
@@ -135,6 +143,16 @@ return {
           nvim_lsp.enable({server_name})
         end
       }
+
+      -- setup_handlers only covers servers installed through Mason. ruby-lsp
+      -- has to run under each project's own Ruby (gem install ruby-lsp in that
+      -- Ruby), not a Mason copy, so enable it directly.
+      nvim_lsp.config('ruby_lsp', vim.tbl_extend(
+        'force',
+        configurations.default_config,
+        configurations.lsp_server_configurations.ruby_lsp
+      ))
+      nvim_lsp.enable({ 'ruby_lsp' })
 
       -- require('ufo').setup()
 
