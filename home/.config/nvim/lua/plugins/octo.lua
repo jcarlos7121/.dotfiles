@@ -1,3 +1,8 @@
+-- Defined once in ~/.config/browser.lua so Hammerspoon can read the same value;
+-- pcall so a missing file falls back rather than breaking the plugin spec.
+local ok, browser = pcall(dofile, vim.fn.expand "~/.config/browser.lua")
+local browser_bundle = ok and browser or "com.apple.Safari"
+
 return {
   'jcarlos7121/octo.nvim',
   branch = 'stacked-prs-all',
@@ -9,11 +14,12 @@ return {
   config = function()
     require("octo").setup({
       -- Hammerspoon is the system http handler and sends PR/issue links back
-      -- into Octo, which would make "view in browser" a no-op. Naming Safari
+      -- into Octo, which would make "view in browser" a no-op. Naming the browser
       -- explicitly bypasses the handler, so this command still reaches the web.
+      -- Which browser lives in ~/.config/browser.lua, shared with Hammerspoon.
       gh_env = {
         -- (Linux has no such handler yet, so the default browser is fine there.)
-        BROWSER = vim.fn.has("mac") == 1 and "open -b com.apple.Safari" or "xdg-open",
+        BROWSER = vim.fn.has("mac") == 1 and ("open -b " .. browser_bundle) or "xdg-open",
       },
       default_to_projects_v2 = true,
       -- Two-column PR and issue buffers: a main column with a metadata sidebar

@@ -266,10 +266,13 @@ hs.hotkey.bind({"ctrl", "cmd"}, "U", scrollDown, nil, scrollDown)
 -- ctrl+shift+O still routes whatever url is on the clipboard.
 -- The shared octo_open modules live in ~/.local/share/octo-open/lua (also used
 -- by ~/.local/bin/octo-open on Linux); only the Mac glue is here.
+-- The browser itself is defined once in ~/.config/browser.lua, which Neovim reads
+-- too; pcall so a missing file cannot take the whole Hammerspoon config down.
 package.path = os.getenv("HOME") .. "/.local/share/octo-open/lua/?.lua;" .. package.path
+local ok, browser = pcall(dofile, os.getenv("HOME") .. "/.config/browser.lua")
 require("octo_open_mac").setup {
   become_default_browser = true,
-  browser_bundle = "company.thebrowser.Browser", -- Arc
+  browser_bundle = ok and browser or "com.apple.Safari",
 }
 
 -- Expose the Hammerspoon message port so the `hs` command-line tool can call
