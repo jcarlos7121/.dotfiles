@@ -1,0 +1,222 @@
+#!/usr/bin/env lua
+--- Opens GitHub pull request and issue links in a running Neovim (octo.nvim)
+--- instead of the browser: the Linux counterpart of ~/.hammerspoon/octo_open.
+--- It shares that module's url, router, nvim and herdr code; only the glue here
+--- (picker, focus, browser, link handler) is Hyprland's.
+---
+---   octo-open [URL...]     route a clicked link: Neovim for /pull/<n> and
+---                          /issues/<n> with a Neovim in that repo, else the
+---                          browser. No URL just opens the browser.
+---   octo-open --clipboard  route the URL on the clipboard (Ctrl+Shift+O)
+---   octo-open --install    make clicked links come here (Omarchy's
+---                          omarchy-browser.desktop runs us instead of the
+---                          browser launcher); --uninstall puts it back
+---   octo-open --pick IN OUT   the fzf list itself (runs inside the popup)
+---
+--- Every link reaches the browser if anything here fails.
+
+local HOME = os.getenv "HOME" or ""
+package.path = HOME .. "/.hammerspoon/?.lua;" .. HOME .. "/.hammerspoon/?/init.lua;" .. package.path
+
+local PICKER_CLASS = "org.dotfiles.octo-open"
+local HANDLER = (os.getenv "XDG_DATA_HOME" or (HOME .. "/.local/share")) .. "/applications/omarchy-browser.desktop"
+local SELF = HOME .. "/.local/bin/octo-open"
+
+local function quote(arg)
+  return "'" .. tostring(arg):gsub("'", "'\\''") .. "'"
+end
+
+local function log(message)
+  io.stderr:write("octo-open: " .. message .. "\n")
+end
+
+local function read(path)
+  local file = io.open(path)
+  if not file then
+    return nil
+  end
+  local text = file:read "a"
+  file:close()
+  return text
+end
+
+local function write(path, text)
+  local file = assert(io.open(path, "w"))
+  file:write(text)
+  file:close()
+end
+
+local function capture(command)
+  local pipe = io.popen(command .. " 2>/dev/null")
+  if not pipe then
+    return nil
+  end
+  local out = pipe:read "a"
+  pipe:close()
+  return out
+end
+
+--- Hands a link (or nothing: a plain browser launch) to Omarchy's launcher.
+--- omarchy-launch-browser skips omarchy-browser.desktop when it resolves the
+--- browser, so this never comes back here.
+local function open_in_browser(url)
+  os.execute(
+    "setsid -f omarchy-launch-browser" .. (url and (" " .. quote(url)) or "") .. " >/dev/null 2>&1 </dev/null"
+  )
+end
+
+-- install --------------------------------------------------------------------
+
+local function set_handler(command)
+  local linux = require "octo_open.linux"
+  local text = read(HANDLER)
+  if not text then
+    log("no " .. HANDLER .. "; Omarchy creates it, nothing to change")
+    return
+  end
+  local updated, changed = linux.with_exec(text, command)
+  if changed then
+    write(HANDLER, updated)
+    print("octo-open: " .. HANDLER .. " now runs: " .. command)
+  else
+    print "octo-open: link handler already set"
+  end
+end
+
+-- picker ---------------------------------------------------------------------
+
+--- Inside the popup: fzf over IN, the chosen line into OUT.
+local function pick(input, output)
+  os.execute(
+    "fzf --delimiter='\\t' --with-nth=2 --no-sort --cycle --layout=reverse --no-scrollbar"
+      .. " --prompt='  ' --header='Which Neovim should open this?'"
+      .. " --bind 'j:down,k:up,tab:down,btab:up'"
+      .. " < "
+      .. quote(input)
+      .. " > "
+      .. quote(output)
+  )
+end
+
+--- Asks which instance takes the link, in a floating kitty (window rule in
+--- hypr/bindings.lua). Blocks until it closes; Esc picks nothing.
+local function choose_instance(candidates, callback)
+  local herdr = require "octo_open.herdr"
+  local linux = require "octo_open.linux"
+  local panes, workspaces = herdr.panes(), herdr.workspaces()
+
+  local rows = {}
+  for index, instance in ipairs(candidates) do
+    local primary, secondary = herdr.describe(herdr.locate(panes, workspaces, instance), instance)
+    rows[index] = { primary = primary, secondary = secondary }
+  end
+
+  local input, output = os.tmpname(), os.tmpname()
+  write(input, linux.picker_input(rows))
+  os.execute(
+    "kitty --class "
+      .. PICKER_CLASS
+      .. " -o font_size=12 -o window_padding_width=10 -e "
+      .. quote(SELF)
+      .. " --pick "
+      .. quote(input)
+      .. " "
+      .. quote(output)
+      .. " >/dev/null 2>&1"
+  )
+  local index = linux.picked_index(read(output), #candidates)
+  os.remove(input)
+  os.remove(output)
+  callback(index and candidates[index] or nil)
+end
+
+-- focus ----------------------------------------------------------------------
+
+--- Brings forward the kitty window that shows herdr, where the pane holding
+--- the chosen Neovim was just focused (router does herdr's part).
+local function activate_terminal()
+  local linux = require "octo_open.linux"
+  local json = require "octo_open.json"
+  local sh = require "octo_open.sh"
+
+  local ok, clients = pcall(json.decode, capture "hyprctl clients -j" or "")
+  if not ok or type(clients) ~= "table" then
+    return
+  end
+  local herdr_pids = {}
+  for pid in (capture "pgrep -x herdr" or ""):gmatch "%d+" do
+    herdr_pids[#herdr_pids + 1] = tonumber(pid)
+  end
+
+  local address = linux.terminal_window(clients, sh.parents(), herdr_pids)
+  if address then
+    -- Hyprland's Lua config dispatchers first, the classic one as a fallback;
+    -- either brings a scratchpad window on screen.
+    local target = "address:" .. address
+    if not os.execute("hyprctl dispatch " .. quote('hl.dsp.focus({ window = "' .. target .. '" })') .. " >/dev/null 2>&1") then
+      os.execute("hyprctl dispatch focuswindow " .. quote(target) .. " >/dev/null 2>&1")
+    end
+  end
+end
+
+-- route ----------------------------------------------------------------------
+
+local function route(url)
+  local router = require "octo_open.router"
+  local parse = require("octo_open.url").parse
+
+  router.browser = open_in_browser
+  router.activate = activate_terminal
+  router.choose = choose_instance
+
+  router.route(url, function(outcome)
+    if outcome == "browser" and parse(url) then
+      log("no Neovim took " .. url .. ", opened in the browser")
+    end
+  end)
+end
+
+local function main(args)
+  local first = args[1]
+  if first == "--pick" then
+    return pick(args[2], args[3])
+  elseif first == "--install" then
+    return set_handler(SELF .. " %U")
+  elseif first == "--uninstall" then
+    return set_handler "omarchy-launch-browser %U"
+  elseif first == "--clipboard" then
+    local url = (capture "wl-paste --no-newline" or ""):match "^%s*(%S+)%s*$"
+    if not url then
+      return log "nothing on the clipboard"
+    end
+    return route(url)
+  end
+
+  local urls = {}
+  for _, arg in ipairs(args) do
+    if not arg:match "^%-%-" then
+      urls[#urls + 1] = arg
+    end
+  end
+  if #urls == 0 then
+    return open_in_browser(nil)
+  end
+  -- %U can carry several links; only the first can need a choice.
+  route(urls[1])
+  for i = 2, #urls do
+    open_in_browser(urls[i])
+  end
+end
+
+local args = { ... }
+local ok, err = pcall(main, args)
+if not ok then
+  log(tostring(err))
+  -- A link must never be lost to a bug here: whatever was clicked still opens.
+  if args[1] and not args[1]:match "^%-%-" then
+    for _, url in ipairs(args) do
+      open_in_browser(url)
+    end
+  end
+  os.exit(1)
+end
