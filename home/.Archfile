@@ -116,7 +116,7 @@ ignore sudo
 ignore uboot-aurora
 ignore vulkan-aurora
 aur vesktop-bin   # Discord desktop client (official Discord has no ARM build); Super+1..9 switches servers
-ignore grok-bot   # official arm64 .deb repackaged: ~/.dotfiles/pkgbuilds/grok-bot (makepkg)
+ignore grok-bot   # official arm64 .deb, repackaged for Arch by hand (makepkg)
 aur zen-browser-bin   # default browser
 pacman ydotool        # keyboard clicks (Super+Ctrl+N/R); needs: systemctl --user enable --now ydotool
 aur claude-desktop   # official Claude Desktop beta (Anthropic arm64 .deb)
