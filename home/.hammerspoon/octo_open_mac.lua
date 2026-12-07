@@ -1,9 +1,12 @@
 --- Opens GitHub pull request and issue links in a running Neovim (octo.nvim) instead of the browser.
 ---
---- Wire it up from ~/.hammerspoon/init.lua:
+--- The Mac (Hammerspoon) glue. The shared url, router, nvim, herdr, sh and json
+--- modules live in ~/.local/share/octo-open/lua/octo_open, also used by
+--- ~/.local/bin/octo-open on Linux. Wire it up from ~/.hammerspoon/init.lua:
 ---
----     require("octo_open").setup()                              -- hotkey only, browser untouched
----     require("octo_open").setup { become_default_browser = true } -- intercept every click
+---     package.path = os.getenv("HOME") .. "/.local/share/octo-open/lua/?.lua;" .. package.path
+---     require("octo_open_mac").setup()                              -- hotkey only, browser untouched
+---     require("octo_open_mac").setup { become_default_browser = true } -- intercept every click
 ---
 --- Only /pull/<n> and /issues/<n> are claimed. Everything else — including /pull/<n>/files,
 --- discussions and releases — goes to the browser exactly as before.

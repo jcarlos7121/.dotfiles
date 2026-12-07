@@ -264,7 +264,10 @@ hs.hotkey.bind({"ctrl", "cmd"}, "U", scrollDown, nil, scrollDown)
 -- Hammerspoon is the system http/https handler: PR and issue links go to Neovim,
 -- everything else (and anything Neovim cannot take) falls through to Arc.
 -- ctrl+shift+O still routes whatever url is on the clipboard.
-require("octo_open").setup {
+-- The shared octo_open modules live in ~/.local/share/octo-open/lua (also used
+-- by ~/.local/bin/octo-open on Linux); only the Mac glue is here.
+package.path = os.getenv("HOME") .. "/.local/share/octo-open/lua/?.lua;" .. package.path
+require("octo_open_mac").setup {
   become_default_browser = true,
   browser_bundle = "company.thebrowser.Browser", -- Arc
 }

@@ -322,7 +322,7 @@ o.rebind("SUPER + SHIFT + SPACE", "1Password Quick Access", "1password --quick-a
 hl.unbind("SUPER + SHIFT + C")
 
 -- GitHub PR/issue links open in Neovim (octo.nvim) instead of the browser:
--- ~/.local/bin/octo-open, sharing ~/.hammerspoon/octo_open with the Mac.
+-- ~/.local/bin/octo-open, sharing ~/.local/share/octo-open with the Mac.
 -- Clicked links reach it through omarchy-browser.desktop (octo-open --install);
 -- ctrl + shift - o routes the URL on the clipboard, as on the Mac.
 o.bind("CTRL + SHIFT + O", "Open copied GitHub link in Neovim", os.getenv("HOME") .. "/.local/bin/octo-open --clipboard")

@@ -1,7 +1,8 @@
 #!/usr/bin/env lua
 --- Opens GitHub pull request and issue links in a running Neovim (octo.nvim)
---- instead of the browser: the Linux counterpart of ~/.hammerspoon/octo_open.
---- It shares that module's url, router, nvim and herdr code; only the glue here
+--- instead of the browser: the Linux counterpart of ~/.hammerspoon/octo_open_mac.lua.
+--- It shares the url, router, nvim and herdr code in
+--- ~/.local/share/octo-open/lua/octo_open with the Mac; only the glue here
 --- (picker, focus, browser, link handler) is Hyprland's.
 ---
 ---   octo-open [URL...]     route a clicked link: Neovim for /pull/<n> and
@@ -16,7 +17,7 @@
 --- Every link reaches the browser if anything here fails.
 
 local HOME = os.getenv "HOME" or ""
-package.path = HOME .. "/.hammerspoon/?.lua;" .. HOME .. "/.hammerspoon/?/init.lua;" .. package.path
+package.path = HOME .. "/.local/share/octo-open/lua/?.lua;" .. package.path
 
 local PICKER_CLASS = "org.dotfiles.octo-open"
 local HANDLER = (os.getenv "XDG_DATA_HOME" or (HOME .. "/.local/share")) .. "/applications/omarchy-browser.desktop"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs every spec with plain lua. Run from anywhere:  ~/.hammerspoon/octo_open/tests/run.sh
+# Runs every spec with plain lua. Run from anywhere:  ~/.local/share/octo-open/lua/octo_open/tests/run.sh
 set -e
 cd "$(dirname "$0")/../.."
 status=0
