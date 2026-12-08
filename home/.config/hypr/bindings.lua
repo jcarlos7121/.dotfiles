@@ -41,15 +41,20 @@ local resize_step = {
   L = { x = 40, y = 0 },
 }
 
+-- Right Alt is AltGr (MOD5) in the Latin American layout, so each Alt binding
+-- below also gets a MOD5 twin to work from either Alt key.
 for key, dir in pairs(dirs) do
-  -- alt - hjkl : focus window
-  o.bind("ALT + " .. key, "Focus window " .. names[key], hl.dsp.focus({ direction = dir }))
-  -- alt + shift + ctrl - hjkl : swap window
-  o.bind("ALT + SHIFT + CTRL + " .. key, "Swap window " .. names[key], hl.dsp.window.swap({ direction = dir }))
-  -- alt + shift - hjkl : resize window
   local step = resize_step[key]
-  o.bind("ALT + SHIFT + " .. key, "Resize window " .. names[key],
-    hl.dsp.window.resize({ x = step.x, y = step.y, relative = true }), { repeating = true })
+  for _, alt in ipairs({ "ALT", "MOD5" }) do
+    local suffix = alt == "MOD5" and " (Right Alt)" or ""
+    -- alt - hjkl : focus window
+    o.bind(alt .. " + " .. key, "Focus window " .. names[key] .. suffix, hl.dsp.focus({ direction = dir }))
+    -- alt + shift + ctrl - hjkl : swap window
+    o.bind(alt .. " + SHIFT + CTRL + " .. key, "Swap window " .. names[key] .. suffix, hl.dsp.window.swap({ direction = dir }))
+    -- alt + shift - hjkl : resize window
+    o.bind(alt .. " + SHIFT + " .. key, "Resize window " .. names[key] .. suffix,
+      hl.dsp.window.resize({ x = step.x, y = step.y, relative = true }), { repeating = true })
+  end
 end
 
 -- alt + shift - d : zoom-fullscreen (window fills the workspace, bar stays)
@@ -65,19 +70,28 @@ o.bind("ALT + SHIFT + T", "Toggle float (centered)", function()
 end)
 
 -- alt - z : minimize (Omarchy's dock minimize)
-o.bind("ALT + Z", "Minimize window", "omarchy-hyprland-window-minimize")
 -- alt - x : toggle split direction
-o.bind("ALT + X", "Toggle window split", hl.dsp.layout("togglesplit"))
 -- alt + shift - a : mirror (swap the two halves of the split)
-o.bind("ALT + SHIFT + A", "Swap split halves", hl.dsp.layout("swapsplit"))
+for _, alt in ipairs({ "ALT", "MOD5" }) do -- MOD5: Right Alt as AltGr
+  local suffix = alt == "MOD5" and " (Right Alt)" or ""
+  o.bind(alt .. " + Z", "Minimize window" .. suffix, "omarchy-hyprland-window-minimize")
+  o.bind(alt .. " + X", "Toggle window split" .. suffix, hl.dsp.layout("togglesplit"))
+  o.bind(alt .. " + SHIFT + A", "Swap split halves" .. suffix, hl.dsp.layout("swapsplit"))
+end
 
 -- alt - d / alt - f : scratchpad (send window / summon-dismiss)
-o.bind("ALT + D", "Move window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
-o.bind("ALT + F", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
+for _, alt in ipairs({ "ALT", "MOD5" }) do -- MOD5: Right Alt as AltGr (Latin American)
+  local suffix = alt == "MOD5" and " (Right Alt)" or ""
+  o.bind(alt .. " + D", "Move window to scratchpad" .. suffix, hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
+  o.bind(alt .. " + F", "Toggle scratchpad" .. suffix, hl.dsp.workspace.toggle_special("scratchpad"))
+end
 
 -- alt + shift - 1..7 : send window to workspace (SUPER + 1..9 still switches)
 for workspace = 1, 7 do
   o.bind("ALT + SHIFT + code:" .. tostring(workspace + 9), "Move window to workspace " .. workspace,
+    o.workspaces.move_window(workspace))
+  -- Right Alt is AltGr (MOD5) in the Latin American layout; same action.
+  o.bind("MOD5 + SHIFT + code:" .. tostring(workspace + 9), "Move window to workspace " .. workspace .. " (Right Alt)",
     o.workspaces.move_window(workspace))
 end
 
@@ -253,10 +267,23 @@ o.bind("ALT + I", "1Password Quick Access", "1password --quick-access")
 -- Omarchy menu moved from SUPER + SPACE to ALT + SPACE (Alfred habit);
 -- SUPER + SPACE left free. Omarchy also binds ALT + SPACE to toggle dictation
 -- when a dictation backend is installed; unbind it so the key only opens the
--- menu (push-to-talk on Right Alt still works).
+-- menu.
 hl.unbind("SUPER + SPACE")
 hl.unbind("ALT + SPACE")
 o.bind("ALT + SPACE", "Omarchy menu", { menu = "root" })
+-- Right Alt + Space opens it too. In the Latin American layout Right Alt is
+-- AltGr (MOD5), not Alt, so ALT + SPACE above only covers it in English (US).
+o.bind("MOD5 + SPACE", "Omarchy menu", { menu = "root" })
+
+-- No dictation push-to-talk on Right Alt (Omarchy binds it as Alt_R, and as
+-- ISO_Level3_Shift where Right Alt is AltGr), so it stays plain AltGr/Alt.
+-- F9 push-to-talk and Superwhisper's own shortcuts are untouched.
+hl.unbind("ALT + Alt_R")
+hl.unbind("ISO_Level3_Shift")
+
+-- Switch keyboard layout: Latin American Spanish <-> English (US), set in input.lua.
+o.bind("SUPER + SPACE", "Switch keyboard layout",
+  [[sh -c 'hyprctl switchxkblayout all next >/dev/null && omarchy-notification-send "Keyboard" "$(hyprctl devices -j | jq -r "[.keyboards[] | select(.main)][0].active_keymap")"']])
 
 -- cmd + ctrl + shift - 4 : smart screenshot (pick an area or window; saved to
 -- ~/Pictures/Screenshots and copied to the clipboard). The MacBook keyboard

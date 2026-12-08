@@ -6,6 +6,9 @@
 hl.config({
   input = {
     kb_options = "ctrl:nocaps",
+    -- Latin American Spanish first (Omarchy's bindings resolve against the
+    -- first layout), English (US) second; Super + Space switches (bindings.lua).
+    kb_layout = "latam,us",
   },
 })
 
@@ -64,3 +67,7 @@ hl.config({
 -- Enable touchpad gestures for moving focus (helpful on scrolling layout).
 -- hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ direction = "l" })) end })
 -- hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ direction = "r" })) end })
+
+-- Magic Mouse: slower pointer (-1.0 to 1.0, 0 is the default). The name is
+-- what `hyprctl devices` lists for it (its Bluetooth name, curly apostrophe).
+hl.device({ name = "juan-hinojo’s-mouse", sensitivity = -0.4 })
