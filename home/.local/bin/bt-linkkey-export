@@ -1,0 +1,156 @@
+#!/bin/bash
+# The macOS half of bt-linkkey: print the commands that give Linux (BlueZ) the
+# pairing keys macOS already holds, so a device paired on macOS also connects
+# on Linux (Asahi dual boot, same Bluetooth chip) without re-pairing.
+#
+#   bt-linkkey-export [name-or-address ...]
+#
+# Run it on macOS, then run the bt-linkkey lines it prints on Linux. With no
+# arguments it exports every Classic device (AirPods, Magic Mouse) and every LE
+# accessory with its own fixed address (ZMK keyboards like the Corne). Name
+# some to export only those: part of the name is enough, in any case.
+#
+# The keys live in the System keychain, readable only by bluetoothd, so macOS
+# asks once per device whether to allow it. "Allow" is enough; "Always Allow"
+# would leave the security tool standing access to the key. The output holds
+# the keys in full: treat it like a password.
+#
+# Where the keys are, and why nothing is byte-reversed (checked on macOS 26
+# against the NVRAM copies that asahi-btsync turns into working BlueZ entries):
+#   Classic  service MobileBluetooth, account <device address>. An XML plist
+#            whose LinkKey is spaced hex, already in BlueZ's order.
+#   LE       service BluetoothLE, account "Random <address>" or "Public …".
+#            An XML plist whose "Local Encryption" / "Long-term Key" is the LE
+#            Secure Connections key, raw bytes in BlueZ's order.
+#   Accounts naming two addresses ("Public X Random Y") are Apple devices that
+#   use private addresses (iPhone, Watch): no use on Linux, so skipped.
+#
+# /bin/bash is 3.2 here: no ${var^^}, no mapfile.
+set -euo pipefail
+
+[[ $(uname -s) == Darwin ]] || {
+  echo "bt-linkkey-export: macOS only (bt-linkkey is the Linux half)" >&2
+  exit 1
+}
+
+KC=/Library/Keychains/System.keychain
+ADDR='([0-9A-F]{2}:){5}[0-9A-F]{2}'
+
+case ${1:-} in -h | --help) sed -n '6p' "$0" | sed 's/^# *//' >&2; exit 2 ;; esac
+filters=("$@")
+shopt -s nocasematch
+
+upper() { tr '[:lower:]' '[:upper:]'; }
+
+# Single-quoted for the shell on the other side, bash or fish. Backslashes are
+# dropped: fish reads \' inside single quotes as an escape, and the name is
+# only BlueZ's display name.
+sq() {
+  local s=${1//\\/} r="'\\''" # r is '\'' ; in a variable because bash 3.2
+  printf "'%s'" "${s//\'/$r}"   # mangles backslashes in a literal replacement
+}
+
+bt=$(system_profiler -json SPBluetoothDataType 2>/dev/null)
+controller=$(jq -r '.SPBluetoothDataType[0].controller_properties.controller_address // empty' <<<"$bt" | upper)
+names=$(jq -r '.SPBluetoothDataType[0] | ((.device_connected // []) + (.device_not_connected // []))[]
+               | to_entries[] | "\(.value.device_address // "" | ascii_upcase)\t\(.key)"' <<<"$bt")
+name_of() { awk -F'\t' -v a="$1" '$1 == a { print $2; exit }' <<<"$names"; }
+
+wanted() { # address name
+  ((${#filters[@]})) || return 0
+  local f
+  for f in "${filters[@]}"; do
+    [[ $1 == "$f" || $2 == *"$f"* ]] && return 0
+  done
+  return 1
+}
+
+# The item's data (an XML plist) on stdout. security -g prints it on stderr,
+# hex-encoded when it isn't plain text. Fails if the keychain prompt is denied.
+secret() { # service account
+  local line
+  line=$(security find-generic-password -s "$1" -a "$2" -g "$KC" 2>&1 >/dev/null </dev/null |
+    grep '^password: ') || return 1
+  case $line in
+    'password: 0x'*) line=${line#password: 0x}; printf '%s' "${line%% *}" | xxd -r -p ;;
+    'password: "'*) line=${line#password: \"}; printf '%s' "${line%\"}" ;;
+    *) return 1 ;;
+  esac
+}
+
+field() { printf '%s' "$1" | plutil -extract "$2" raw -o - - 2>/dev/null; } # xml keypath
+data_hex() { field "$1" "$2" | base64 -d | xxd -p -c 256 | upper; }        # a <data> field as hex
+
+# Service<TAB>account of every Bluetooth pairing item; attributes only, no secrets.
+items=$(security dump-keychain "$KC" | awk '
+  function val(s) { sub(/^[^=]*<blob>="/, "", s); sub(/"$/, "", s); return s }
+  /^keychain:/        { if (svce != "") print svce "\t" acct; svce = acct = "" }
+  /"svce"<blob>="/    { svce = val($0) }
+  /"acct"<blob>="/    { acct = val($0) }
+  END                 { if (svce != "") print svce "\t" acct }' |
+  awk -F'\t' '$1 == "MobileBluetooth" || $1 == "BluetoothLE"')
+
+# One "# comment" + bt-linkkey line per device on stdout, then an EXPORTED or
+# FAILED marker. A function, not inline in $( ): bash 3.2 misparses the case
+# patterns' ")" inside a command substitution.
+export_items() {
+  local svc acct addr kind public name xml key type adapter size
+  while IFS=$'\t' read -r svc acct; do
+    [[ -n $svc ]] || continue
+    case $svc in
+      MobileBluetooth)
+        [[ $acct =~ ^$ADDR$ ]] || continue
+        addr=$(upper <<<"$acct") kind=classic ;;
+      BluetoothLE)
+        [[ $acct =~ ^(Public|Random)\ ($ADDR)$ ]] || continue
+        addr=$(upper <<<"${BASH_REMATCH[2]}") kind=le
+        public=$([[ ${BASH_REMATCH[1]} == Public ]] && echo ' --public' || true) ;;
+    esac
+    name=$(name_of "$addr")
+    name=${name:-$addr}
+    wanted "$addr" "$name" || continue
+
+    echo "Reading $name ($addr)… allow the keychain prompt" >&2
+    if ! xml=$(secret "$svc" "$acct"); then
+      echo "  skipped: the keychain did not hand it over" >&2
+      echo "FAILED"
+      continue
+    fi
+
+    if [[ $kind == classic ]]; then
+      key=$(field "$xml" LinkKey | tr -d ' <>:-' | upper || true)
+      type=$(field "$xml" LinkKeyType || true)
+      adapter=$(field "$xml" LocalAddress | upper || true)
+      adapter=${adapter:-$controller}
+      [[ $key =~ ^[0-9A-F]{32}$ ]] || { echo "  skipped: no 32-digit LinkKey in the item" >&2; echo "FAILED"; continue; }
+      printf '# %s (%s): Classic link key, %s, paired with adapter %s\n' "$name" "$addr" "${type:-type unknown}" "$adapter"
+      # Exactly "Authenticated": the other value macOS uses is "UnAuthenticated".
+      printf 'bt-linkkey %s %s%s --name %s --adapter %s\n\n' "$addr" "$key" \
+        "$([[ $type == Authenticated ]] && echo ' --authenticated' || true)" "$(sq "$name")" "$adapter"
+    else
+      key=$(data_hex "$xml" 'Local Encryption.Long-term Key' || true)
+      size=$(data_hex "$xml" 'Local Encryption.Long-term Key Length' || true)
+      [[ $key =~ ^[0-9A-F]{32}$ ]] || { echo "  skipped: no 16-byte Long-term Key in the item" >&2; echo "FAILED"; continue; }
+      [[ -z $size || $size == 10 ]] || echo "  note: key size is $((16#$size)) bytes, not 16; bt-linkkey assumes 16" >&2
+      printf '# %s (%s): LE long-term key (Secure Connections), %s address, adapter %s\n' \
+        "$name" "$addr" "$([[ -n $public ]] && echo public || echo static)" "$controller"
+      printf 'bt-linkkey %s --ltk %s%s --name %s --adapter %s\n\n' "$addr" "$key" "$public" "$(sq "$name")" "$controller"
+    fi
+    echo "EXPORTED"
+  done <<<"$items"
+}
+
+out=$(export_items)
+exported=$(grep -c '^EXPORTED$' <<<"$out" || true)
+failed=$(grep -c '^FAILED$' <<<"$out" || true)
+if ((exported == 0)); then
+  echo "Nothing exported$( ((${#filters[@]})) && printf ' for: %s' "${filters[*]}")." >&2
+  exit 1
+fi
+
+echo "# Bluetooth pairing keys exported from macOS, $(date '+%Y-%m-%d %H:%M')."
+echo "# Run these on Linux. They are secrets: keep them like a password."
+echo "# Re-pairing a device on either OS makes a new key; export again after."
+echo
+grep -v -E '^(EXPORTED|FAILED)$' <<<"$out"
+((failed == 0)) || { echo "$failed device(s) skipped, see above." >&2; exit 1; }

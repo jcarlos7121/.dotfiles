@@ -1,52 +1,94 @@
 #!/bin/bash
 # Make a Bluetooth device paired on macOS also paired on Linux (dual boot),
-# by writing macOS's link key into BlueZ. Pair on macOS, run this on Linux,
-# and both OSes reconnect without re-pairing. Re-pairing on either side
-# generates a new key: re-pair on macOS and run this again.
+# by writing macOS's pairing key into BlueZ. Pair on macOS, run
+# bt-linkkey-export there, run the lines it prints here, and both OSes
+# reconnect without re-pairing. Re-pairing on either side generates a new key:
+# re-pair on macOS and export again.
 #
-#   bt-linkkey <device-mac> <link-key-hex> [--reverse] [--name "AirPods Max"]
+#   bt-linkkey <device-mac> <link-key-hex> [--authenticated] [--reverse] [--name NAME] [--adapter MAC]
+#   bt-linkkey <device-mac> --ltk <key-hex> [--public] [--name NAME] [--adapter MAC]
 #
-# --reverse  flip the byte order. macOS's bluetoothd plist shows keys
-#            byte-reversed relative to BlueZ; use it if the key came straight
-#            from there and the device won't connect with the plain key.
+# The first form is Classic Bluetooth (AirPods, Magic Mouse): a link key.
+# The second is Bluetooth LE (ZMK keyboards like the Corne): the LE Secure
+# Connections long-term key, filed the way asahi-btsync files the LE keys
+# macOS mirrors into NVRAM. --public for an LE device with a public address
+# rather than a static random one.
+#
+# --authenticated  macOS calls the key Authenticated (made with MITM
+#                  protection). Without it the key is filed as unauthenticated,
+#                  and the kernel ignores an unauthenticated key on a link that
+#                  asks for MITM protection, so it would re-pair instead.
+# --reverse        flip the byte order. bt-linkkey-export already prints
+#                  BlueZ's order; this is for keys copied by hand from macOS's
+#                  old com.apple.bluetoothd.plist, which stores them reversed.
+# --adapter        the adapter address the key was made with. Devices only
+#                  accept the key from that address, so stop if it isn't here.
 #
 # Both OSes must share the same Bluetooth adapter address (true on Asahi:
 # same chip). Linux only; the key is never written anywhere but BlueZ.
 set -euo pipefail
 
-[[ $(uname -s) == Linux ]] || { echo "bt-linkkey: Linux only" >&2; exit 1; }
+if [[ $(uname -s) != Linux ]]; then
+  echo "bt-linkkey: Linux only$([[ $(uname -s) == Darwin ]] && echo '; on macOS, bt-linkkey-export prints the keys')" >&2
+  exit 1
+fi
 
-usage() { sed -n '7p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n 's/^#   \(bt-linkkey .*\)/\1/p' "$0" >&2; exit 2; }
 
-device="" key="" reverse=false name=""
-while (( $# )); do
+device="" key="" ltk="" reverse=false authenticated=false public=false name="" want_adapter=""
+while (($#)); do
   case $1 in
+    --ltk) ltk=${2:?--ltk needs a key}; shift ;;
+    --authenticated) authenticated=true ;;
+    --public) public=true ;;
     --reverse) reverse=true ;;
-    --name) name=${2:?}; shift ;;
+    --name) name=${2:?--name needs a name}; shift ;;
+    --adapter) want_adapter=${2:?--adapter needs an address}; shift ;;
     -h | --help) usage ;;
+    -*) usage ;;
     *) if [[ -z $device ]]; then device=$1; elif [[ -z $key ]]; then key=$1; else usage; fi ;;
   esac
   shift
 done
 
+if [[ -n $ltk ]]; then
+  [[ -z $key ]] || { echo "Give either a link key or --ltk, not both" >&2; exit 2; }
+  mode=le key=$ltk
+else
+  mode=classic
+fi
+[[ -n $device && -n $key ]] || usage
+
 device=${device^^}
+want_adapter=${want_adapter^^}
 key=${key//[ <>:-]/}
 key=${key^^}
 [[ $device =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]] || { echo "Invalid device MAC: $device" >&2; exit 2; }
-[[ $key =~ ^[0-9A-F]{32}$ ]] || { echo "Invalid link key: expected 32 hex digits" >&2; exit 2; }
+[[ $key =~ ^[0-9A-F]{32}$ ]] || { echo "Invalid key: expected 32 hex digits" >&2; exit 2; }
 if $reverse; then
   key=$(fold -w2 <<<"$key" | tac | tr -d '\n')
 fi
 
-adapter=$(bluetoothctl list | awk '/\[default\]/ {print $2; exit}')
-adapter=${adapter:-$(bluetoothctl list | awk '{print $2; exit}')}
+adapters=$(bluetoothctl list | awk '{print $2}')
+if [[ -n $want_adapter ]]; then
+  if ! grep -qxF "$want_adapter" <<<"$adapters"; then
+    echo "The key was made with adapter $want_adapter, but this machine has: ${adapters:-none}." >&2
+    echo "Devices only accept it from the address they paired with." >&2
+    exit 1
+  fi
+  adapter=$want_adapter
+else
+  adapter=$(bluetoothctl list | awk '/\[default\]/ {print $2; exit}')
+  adapter=${adapter:-$(head -n1 <<<"$adapters")}
+fi
 [[ -n $adapter ]] || { echo "No Bluetooth adapter found" >&2; exit 1; }
 
-echo "Adapter $adapter, device $device, key ${key:0:4}…${key: -4}$($reverse && echo ' (reversed)')"
+addr_type=$($public && echo public || echo static)
+echo "Adapter $adapter, device $device ($([[ $mode == le ]] && echo "LE, $addr_type" || echo Classic)), key ${key:0:4}…${key: -4}$($reverse && echo ' (reversed)')"
 
-sudo bash -s -- "$adapter" "$device" "$key" "$name" <<'ROOT'
+sudo bash -s -- "$adapter" "$device" "$key" "$name" "$mode" "$addr_type" "$authenticated" <<'ROOT'
 set -euo pipefail
-adapter=$1 device=$2 key=$3 name=$4
+adapter=$1 device=$2 key=$3 name=$4 mode=$5 addr_type=$6 authenticated=$7
 dir=/var/lib/bluetooth/$adapter/$device
 info=$dir/info
 
@@ -56,7 +98,7 @@ trap 'systemctl start bluetooth' EXIT
 install -d -m 700 "$dir"
 if [[ -f $info ]]; then
   cp -p "$info" "$info.bak.$(date +%s)"
-else
+elif [[ $mode == classic ]]; then
   cat >"$info" <<EOF
 [General]
 Name=${name:-$device}
@@ -65,13 +107,41 @@ SupportedTechnologies=BR/EDR;
 Trusted=true
 Blocked=false
 EOF
-  chmod 600 "$info"
+else
+  cat >"$info" <<EOF
+[General]
+Name=${name:-$device}
+AddressType=$addr_type
+SupportedTechnologies=LE;
+Trusted=true
+Blocked=false
+EOF
+fi
+chmod 600 "$info"
+
+if [[ $mode == classic ]]; then
+  # Keep an existing Type unless macOS says authenticated: 5 is an
+  # authenticated P-192 combination key, 4 an unauthenticated one. Claiming
+  # authenticated is never refused; claiming unauthenticated can be.
+  drop=LinkKey
+  type=$(awk -F= '/^\[LinkKey\]/{s=1;next} /^\[/{s=0} s&&$1=="Type"{print $2}' "$info")
+  [[ $authenticated == true ]] && type=5
+  sections=$(printf '[LinkKey]\nKey=%s\nType=%s\nPINLength=0\n' "$key" "${type:-4}")
+else
+  # LE Secure Connections makes one key for both roles. BlueZ files it as the
+  # peripheral key (SlaveLongTermKey is the name older BlueZ reads), type 2:
+  # unauthenticated P-256, what a ZMK keyboard pairs with. Any older keys go.
+  drop='LongTermKey|PeripheralLongTermKey|SlaveLongTermKey'
+  ltk=$(printf 'Key=%s\nAuthenticated=2\nEncSize=16\nEDiv=0\nRand=0' "$key")
+  sections=$(printf '[PeripheralLongTermKey]\n%s\n\n[SlaveLongTermKey]\n%s\n' "$ltk" "$ltk")
 fi
 
-# Replace (or add) the [LinkKey] section, keeping its Type if one exists.
-type=$(awk -F= '/^\[LinkKey\]/{s=1;next} /^\[/{s=0} s&&$1=="Type"{print $2}' "$info")
-awk '/^\[LinkKey\]/{skip=1;next} /^\[/{skip=0} !skip' "$info" >"$info.new"
-printf '\n[LinkKey]\nKey=%s\nType=%s\nPINLength=0\n' "$key" "${type:-4}" >>"$info.new"
+# Replace (or add) those sections; everything else in the file stays.
+awk -v drop="$drop" '
+  BEGIN { n = split(drop, d, "|"); for (i = 1; i <= n; i++) skip_hdr["[" d[i] "]"] = 1 }
+  /^\[/ { skip = ($0 in skip_hdr) }
+  !skip' "$info" >"$info.new"
+printf '\n%s\n' "$sections" >>"$info.new"
 sed -i '/^$/N;/^\n$/D' "$info.new"
 grep -q '^Trusted=' "$info.new" && sed -i 's/^Trusted=.*/Trusted=true/' "$info.new"
 install -m 600 "$info.new" "$info" && rm -f "$info.new"
@@ -80,9 +150,9 @@ ROOT
 
 sleep 2
 bluetoothctl trust "$device" >/dev/null 2>&1 || true
-echo "Connecting… (put the AirPods on / out of the case)"
+echo "Connecting… (wake the device: AirPods out of the case, a key on the keyboard, a click on the mouse)"
 if timeout 20 bluetoothctl connect "$device"; then
   echo "Connected."
 else
-  echo "Not connected yet. Try again in a moment; if it keeps failing, re-run with --reverse." >&2
+  echo "Not connected yet. Try again in a moment.$([[ $mode == classic ]] && ! $reverse && echo ' If it keeps failing, the key may be byte-reversed: re-run with --reverse.')" >&2
 fi
